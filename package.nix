@@ -1,0 +1,75 @@
+{ lib
+, stdenv
+, makeWrapper
+, makeDesktopItem
+, copyDesktopItems
+, winePackages
+  # Not called "wine", or callPackage would fill in the stable 11.0.
+, winePackage ? (if lib.versionAtLeast winePackages.stable.version "11.21" then winePackages.stable else winePackages.unstable)
+, coreutils
+, findutils
+, gnugrep
+, gnused
+, libnotify
+, p7zip
+, util-linux
+  # Where the game is kept, e.g. "$HOME/Games/FiveNightsAtFreddys".
+  # null: ~/.local/share/five-nights-at-freddys
+, gameFolder ? null
+}:
+
+let
+  wrapperArgs = [
+    "--set" "FIVENIGHTSATFREDDYS_PACKAGED" "1"
+    "--prefix" "PATH" ":" (lib.makeBinPath [
+      winePackage coreutils findutils gnugrep gnused libnotify p7zip util-linux
+    ])
+  ] ++ lib.optionals (gameFolder != null) [
+    # Double quotes, so that $HOME in it works.
+    "--run" ''export FIVENIGHTSATFREDDYS_DIR="''${FIVENIGHTSATFREDDYS_DIR:-${gameFolder}}"''
+  ];
+in
+stdenv.mkDerivation {
+  pname = "five-nights-at-freddys";
+  version = "1.0.0";
+
+  src = lib.fileset.toSource {
+    root = ./.;
+    fileset = lib.fileset.unions [ ./five-nights-at-freddys ./icon.png ];
+  };
+
+  nativeBuildInputs = [ makeWrapper copyDesktopItems ];
+  dontConfigure = true;
+  dontBuild = true;
+
+  desktopItems = [
+    (makeDesktopItem {
+      name = "five-nights-at-freddys";
+      desktopName = "Five Nights at Freddy's";
+      comment = "Survive five nights as a guard in a haunted pizzeria";
+      exec = "five-nights-at-freddys";
+      icon = "five-nights-at-freddys";
+      categories = [ "Game" ];
+      startupWMClass = "fivenightsatfreddys.exe";
+    })
+  ];
+
+  installPhase = ''
+    runHook preInstall
+    install -Dm755 five-nights-at-freddys $out/bin/five-nights-at-freddys
+    install -Dm644 icon.png $out/share/icons/hicolor/256x256/apps/five-nights-at-freddys.png
+    runHook postInstall
+  '';
+
+  postFixup = ''
+    wrapProgram $out/bin/five-nights-at-freddys ${lib.escapeShellArgs wrapperArgs}
+  '';
+
+  meta = {
+    description = "Setup and launcher for Five Nights at Freddy's (2014) with Wine; the game itself is not included";
+    homepage = "https://github.com/KaleniG/five-nights-at-freddys";
+    license = lib.licenses.mit;
+    mainProgram = "five-nights-at-freddys";
+    platforms = [ "x86_64-linux" ];
+  };
+}
